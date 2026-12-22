@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Photo Booth Strip (iPhone + GitHub Pages)</title>
+  <title>Photo Booth Strip (Exact Crop Booth View)</title>
   <style>
     :root {
       --bg: #111315;
@@ -14,6 +14,7 @@
       --muted: #9aa4b2;
       --accent: #ff5a5f;
       --border: #2c333b;
+      --frame-ratio: 1.538;
       --safe-top: env(safe-area-inset-top, 0px);
       --safe-right: env(safe-area-inset-right, 0px);
       --safe-bottom: env(safe-area-inset-bottom, 0px);
@@ -66,6 +67,17 @@
       background: #000;
       border-radius: 12px;
       overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .crop-box {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #000;
     }
 
     video {
@@ -214,7 +226,7 @@
       display: none;
     }
 
-    /* Fullscreen booth mode (with iOS Safari .fs-fallback) */
+    /* Fullscreen booth mode: show ONLY the exact cropped frame aspect ratio */
     .app:fullscreen,
     .app.fs-fallback {
       position: fixed;
@@ -256,6 +268,23 @@
       height: 100%;
       aspect-ratio: auto;
       border-radius: 0;
+      padding:
+        calc(64px + var(--safe-top))
+        calc(16px + var(--safe-right))
+        calc(112px + var(--safe-bottom))
+        calc(16px + var(--safe-left));
+    }
+
+    .app:fullscreen .crop-box,
+    .app.fs-fallback .crop-box {
+      width: auto;
+      height: auto;
+      max-width: 100%;
+      max-height: 100%;
+      aspect-ratio: var(--frame-ratio);
+      border: 2px solid rgba(255, 255, 255, 0.72);
+      border-radius: 8px;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72);
     }
 
     .app:fullscreen .shot-pills,
@@ -331,7 +360,7 @@
       border: 1px solid var(--border);
       background: #121519;
       color: var(--text);
-      font-size: 16px; /* prevents iOS Safari auto-zoom on focus */
+      font-size: 16px;
     }
 
     .status {
@@ -366,11 +395,13 @@
 <body>
   <div id="app" class="app">
     <div class="card camera-card">
-      <div class="stage">
-        <video id="video" class="mirrored" autoplay playsinline muted></video>
-        <div id="guides" class="guides active"></div>
-        <div id="flash" class="flash"></div>
-        <div id="countdown" class="countdown"></div>
+      <div id="stage" class="stage">
+        <div id="cropBox" class="crop-box">
+          <video id="video" class="mirrored" autoplay playsinline muted></video>
+          <div id="guides" class="guides active"></div>
+          <div id="flash" class="flash"></div>
+          <div id="countdown" class="countdown"></div>
+        </div>
 
         <div class="shot-pills" id="shotPills">
           <span class="pill" data-shot="0">1</span>
@@ -501,6 +532,7 @@
     const DPI = 300;
 
     const appEl = document.getElementById("app");
+    const stageEl = document.getElementById("stage");
     const video = document.getElementById("video");
     const guidesEl = document.getElementById("guides");
     const flashEl = document.getElementById("flash");
@@ -547,6 +579,21 @@
 
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+    function getFrameDimensions() {
+      const mmWidth = Number(widthSelect.value);
+      const width = Math.round((mmWidth / 25.4) * DPI);
+      const design = designSelect.value;
+      const pad = Math.round(width * (design === "film" ? 0.13 : 0.065));
+      const frameW = width - pad * 2;
+      const frameH = Math.round(frameW * 0.65);
+      return { mmWidth, width, design, pad, frameW, frameH };
+    }
+
+    function syncFrameRatio() {
+      const { frameW, frameH } = getFrameDimensions();
+      stageEl.style.setProperty("--frame-ratio", `${frameW} / ${frameH}`);
+    }
+
     function setStatus(msg) {
       statusEl.textContent = msg;
       hudStatusEl.textContent = msg;
@@ -590,14 +637,13 @@
     }
 
     async function enterFullscreen() {
+      syncFrameRatio();
       appEl.classList.add("fs-fallback");
       try {
         if (appEl.requestFullscreen && !/iPhone|iPod/.test(navigator.userAgent)) {
           await appEl.requestFullscreen();
         }
-      } catch {
-        // Keep .fs-fallback active on browsers that reject div fullscreen
-      }
+      } catch {}
     }
 
     async function exitFullscreen() {
@@ -776,16 +822,10 @@
     }
 
     function renderStrip() {
-      const mmWidth = Number(widthSelect.value);
-      const width = Math.round((mmWidth / 25.4) * DPI);
-      const design = designSelect.value;
+      const { mmWidth, width, design, pad, frameW, frameH } = getFrameDimensions();
       const mode = modeSelect.value;
       const isDark = design === "darkroom" || design === "film";
-
-      const pad = Math.round(width * (design === "film" ? 0.13 : 0.065));
       const gap = Math.round(width * 0.035);
-      const frameW = width - pad * 2;
-      const frameH = Math.round(frameW * 0.65);
 
       const headerText = headerInput.value.trim();
       const footerText = footerInput.value.trim();
@@ -843,6 +883,7 @@
       miniCtx.drawImage(stripCanvas, 0, 0, miniCanvas.width, miniCanvas.height);
 
       dimMeta.textContent = `Output: ${width} × ${height} px @ ${DPI} DPI (${mmWidth} mm)`;
+      syncFrameRatio();
 
       const complete = shots.length === PHOTO_COUNT;
       [saveBtn, hudSaveBtn, miniSaveBtn].forEach((b) => (b.disabled = !complete));
