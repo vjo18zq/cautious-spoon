@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>Photo Booth Strip (iPhone + GitHub Pages)</title>
+  <style>
+    :root {
+      --bg: #111315;
+      --panel: #1b1f24;
+      --text: #f3f5f7;
+      --muted: #9aa4b2;
+      --accent: #ff5a5f;
+      --border: #2c333b;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-right: env(safe-area-inset-right, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+      --safe-left: env(safe-area-inset-left, 0px);
+    }
+
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+
+    html, body {
+      margin: 0;
+      min-height: 100dvh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+
+    body {
+      padding:
+        calc(14px + var(--safe-top))
+        calc(14px + var(--safe-right))
+        calc(18px + var(--safe-bottom))
+        calc(14px + var(--safe-left));
+    }
+
+    .app {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 18px;
+      align-items: start;
+      background: var(--bg);
+    }
+
+    @media (max-width: 860px) {
+      .app { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px;
+    }
+
+    .stage {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4 / 3;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+    }
+
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(1);
+    }
+
+    video.mirrored {
+      transform: scaleX(-1);
+    }
+
+    .guides {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: none;
+    }
+
+    .guides.active { display: block; }
+
+    .guides::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background:
+        linear-gradient(to right, transparent 33.2%, rgba(255,255,255,0.22) 33.3%, rgba(255,255,255,0.22) 33.6%, transparent 33.7%, transparent 66.4%, rgba(255,255,255,0.22) 66.5%, rgba(255,255,255,0.22) 66.8%, transparent 66.9%),
+        linear-gradient(to bottom, transparent 33.2%, rgba(255,255,255,0.22) 33.3%, rgba(255,255,255,0.22) 33.6%, transparent 33.7%, transparent 66.4%, rgba(255,255,255,0.22) 66.5%, rgba(255,255,255,0.22) 66.8%, transparent 66.9%);
+    }
+
+    .flash {
+      position: absolute;
+      inset: 0;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 220ms ease-out;
+      z-index: 2;
+    }
+
+    .flash.active {
+      opacity: 0.92;
+      transition: none;
+    }
+
+    .countdown {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      font-size: clamp(4rem, 18vw, 9.5rem);
+      font-weight: 800;
+      color: #fff;
+      text-shadow: 0 6px 28px rgba(0, 0, 0, 0.85);
+      background: rgba(0, 0, 0, 0.22);
+      pointer-events: none;
+      z-index: 3;
+    }
+
+    .countdown.active { display: flex; }
+
+    .shot-pills {
+      position: absolute;
+      top: 12px;
+      left: 12px;
+      display: flex;
+      gap: 6px;
+      z-index: 4;
+    }
+
+    .pill {
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 700;
+      background: rgba(17, 19, 21, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--muted);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+    }
+
+    .pill.done {
+      background: var(--accent);
+      color: #fff;
+      border-color: transparent;
+    }
+
+    .hud {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      padding: 16px 14px calc(16px + var(--safe-bottom));
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0));
+      z-index: 5;
+    }
+
+    .hud-status {
+      font-size: 0.95rem;
+      font-weight: 600;
+      color: #fff;
+    }
+
+    .hud-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    .floating-strip {
+      position: fixed;
+      right: calc(12px + var(--safe-right));
+      top: calc(12px + var(--safe-top));
+      width: 112px;
+      background: rgba(27, 31, 36, 0.92);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 8px;
+      display: none;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 6;
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+    }
+
+    .floating-strip canvas {
+      width: 100%;
+      height: auto;
+      border-radius: 4px;
+      background: #fff;
+    }
+
+    .floating-strip.collapsed {
+      width: auto;
+    }
+
+    .floating-strip.collapsed canvas,
+    .floating-strip.collapsed .hud-actions {
+      display: none;
+    }
+
+    /* Fullscreen booth mode (with iOS Safari .fs-fallback) */
+    .app:fullscreen,
+    .app.fs-fallback {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100dvh;
+      max-width: none;
+      padding: 0;
+      gap: 0;
+      display: block;
+      z-index: 999;
+      background: #000;
+    }
+
+    .app:fullscreen .strip-card,
+    .app.fs-fallback .strip-card,
+    .app:fullscreen .camera-card > .controls,
+    .app.fs-fallback .camera-card > .controls,
+    .app:fullscreen .camera-card > .grid-opts,
+    .app.fs-fallback .camera-card > .grid-opts,
+    .app:fullscreen .camera-card > .status,
+    .app.fs-fallback .camera-card > .status {
+      display: none;
+    }
+
+    .app:fullscreen .camera-card,
+    .app.fs-fallback .camera-card {
+      width: 100%;
+      height: 100%;
+      padding: 0;
+      border: 0;
+      border-radius: 0;
+      background: #000;
+    }
+
+    .app:fullscreen .stage,
+    .app.fs-fallback .stage {
+      width: 100%;
+      height: 100%;
+      aspect-ratio: auto;
+      border-radius: 0;
+    }
+
+    .app:fullscreen .shot-pills,
+    .app.fs-fallback .shot-pills {
+      top: calc(14px + var(--safe-top));
+      left: calc(14px + var(--safe-left));
+    }
+
+    .app:fullscreen .hud,
+    .app.fs-fallback .hud {
+      display: flex;
+    }
+
+    .app:fullscreen .floating-strip,
+    .app.fs-fallback .floating-strip {
+      display: flex;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      align-items: center;
+    }
+
+    button, select, input, label { font: inherit; }
+
+    button {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 13px;
+      font-weight: 600;
+      cursor: pointer;
+      background: #2b323b;
+      color: var(--text);
+      touch-action: manipulation;
+    }
+
+    button.primary { background: var(--accent); color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .grid-opts {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 12px;
+      margin-top: 14px;
+      color: var(--muted);
+      font-size: 0.9rem;
+    }
+
+    @media (max-width: 540px) {
+      .grid-opts { grid-template-columns: 1fr; }
+    }
+
+    .grid-opts label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .grid-opts label.inline {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      padding-top: 6px;
+    }
+
+    select, input[type="text"] {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #121519;
+      color: var(--text);
+      font-size: 16px; /* prevents iOS Safari auto-zoom on focus */
+    }
+
+    .status {
+      margin-top: 12px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      min-height: 1.3em;
+    }
+
+    .strip-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+
+    canvas#stripCanvas {
+      width: 100%;
+      max-width: 310px;
+      height: auto;
+      background: #fff;
+      border-radius: 6px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+    }
+
+    .meta {
+      color: var(--muted);
+      font-size: 0.84rem;
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="app">
+    <div class="card camera-card">
+      <div class="stage">
+        <video id="video" class="mirrored" autoplay playsinline muted></video>
+        <div id="guides" class="guides active"></div>
+        <div id="flash" class="flash"></div>
+        <div id="countdown" class="countdown"></div>
+
+        <div class="shot-pills" id="shotPills">
+          <span class="pill" data-shot="0">1</span>
+          <span class="pill" data-shot="1">2</span>
+          <span class="pill" data-shot="2">3</span>
+          <span class="pill" data-shot="3">4</span>
+        </div>
+
+        <div class="hud">
+          <div id="hudStatus" class="hud-status">Ready for 4 shots</div>
+          <div class="hud-actions">
+            <button id="hudShootBtn" class="primary" disabled>Take 4 Photos</button>
+            <button id="hudFlipBtn" disabled>Flip</button>
+            <button id="hudSaveBtn" disabled>Save</button>
+            <button id="exitFsBtn">Exit</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="floatingStrip" class="floating-strip">
+        <button id="togglePreviewBtn" type="button">Hide</button>
+        <canvas id="miniStripCanvas" width="220" height="700"></canvas>
+        <div class="hud-actions">
+          <button id="miniSaveBtn" class="primary" disabled>Save</button>
+        </div>
+      </div>
+
+      <div class="controls">
+        <button id="startCamBtn">Enable Camera</button>
+        <button id="flipCamBtn" disabled>Flip Camera</button>
+        <button id="shootBtn" class="primary" disabled>Take 4 Photos</button>
+        <button id="fsBtn">Booth View</button>
+        <button id="clearBtn" disabled>Reset</button>
+      </div>
+
+      <div class="grid-opts">
+        <label>
+          Countdown
+          <select id="delaySelect">
+            <option value="2">2s</option>
+            <option value="3" selected>3s</option>
+            <option value="5">5s</option>
+          </select>
+        </label>
+
+        <label>
+          Physical Width @ 300 DPI
+          <select id="widthSelect">
+            <option value="58" selected>58mm roll (~685px)</option>
+            <option value="80">80mm roll (~945px)</option>
+            <option value="50.8">2 in strip (600px)</option>
+          </select>
+        </label>
+
+        <label>
+          Export Format
+          <select id="formatSelect">
+            <option value="image/png" selected>PNG (300 DPI metadata)</option>
+            <option value="image/jpeg">JPEG (high quality)</option>
+          </select>
+        </label>
+
+        <label>
+          Color / Thermal Mode
+          <select id="modeSelect">
+            <option value="color" selected>Full Color (Anti-Aliased)</option>
+            <option value="contrast">Smooth Grayscale</option>
+            <option value="dither">Soft Thermal Dither</option>
+          </select>
+        </label>
+
+        <label>
+          Strip Design
+          <select id="designSelect">
+            <option value="classic" selected>Classic White</option>
+            <option value="darkroom">Darkroom Black</option>
+            <option value="film">35mm Film Sprockets</option>
+            <option value="dots">Polka Dots</option>
+            <option value="hearts">Hearts &amp; Stars</option>
+          </select>
+        </label>
+
+        <label>
+          Corner Rounding
+          <select id="radiusSelect">
+            <option value="0" selected>Sharp (0px)</option>
+            <option value="0.03">Soft</option>
+            <option value="0.07">Rounded</option>
+          </select>
+        </label>
+
+        <label>
+          Header Text
+          <input id="headerInput" type="text" maxlength="28" value="PHOTO BOOTH" />
+        </label>
+
+        <label>
+          Footer Caption
+          <input id="footerInput" type="text" maxlength="32" value="GOOD TIMES" />
+        </label>
+
+        <label class="inline">
+          <input type="checkbox" id="guidesToggle" checked />
+          Alignment grid
+        </label>
+
+        <label class="inline">
+          <input type="checkbox" id="dateToggle" checked />
+          Include date stamp
+        </label>
+      </div>
+
+      <div id="status" class="status">Tap "Enable Camera" to begin.</div>
+    </div>
+
+    <div class="card strip-card strip-wrap">
+      <canvas id="stripCanvas" width="685" height="2200"></canvas>
+      <div id="dimMeta" class="meta">Output: 685 × 2200 px @ 300 DPI</div>
+      <div class="controls">
+        <button id="saveBtn" class="primary" disabled>Download Image</button>
+        <button id="shareBtn" disabled>Share to App</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const PHOTO_COUNT = 4;
+    const DPI = 300;
+
+    const appEl = document.getElementById("app");
+    const video = document.getElementById("video");
+    const guidesEl = document.getElementById("guides");
+    const flashEl = document.getElementById("flash");
+    const countdownEl = document.getElementById("countdown");
+    const hudStatusEl = document.getElementById("hudStatus");
+    const statusEl = document.getElementById("status");
+    const dimMeta = document.getElementById("dimMeta");
+    const floatingStrip = document.getElementById("floatingStrip");
+    const togglePreviewBtn = document.getElementById("togglePreviewBtn");
+
+    const startCamBtn = document.getElementById("startCamBtn");
+    const flipCamBtn = document.getElementById("flipCamBtn");
+    const hudFlipBtn = document.getElementById("hudFlipBtn");
+    const shootBtn = document.getElementById("shootBtn");
+    const hudShootBtn = document.getElementById("hudShootBtn");
+    const fsBtn = document.getElementById("fsBtn");
+    const exitFsBtn = document.getElementById("exitFsBtn");
+    const clearBtn = document.getElementById("clearBtn");
+    const saveBtn = document.getElementById("saveBtn");
+    const hudSaveBtn = document.getElementById("hudSaveBtn");
+    const miniSaveBtn = document.getElementById("miniSaveBtn");
+    const shareBtn = document.getElementById("shareBtn");
+
+    const delaySelect = document.getElementById("delaySelect");
+    const widthSelect = document.getElementById("widthSelect");
+    const formatSelect = document.getElementById("formatSelect");
+    const modeSelect = document.getElementById("modeSelect");
+    const designSelect = document.getElementById("designSelect");
+    const radiusSelect = document.getElementById("radiusSelect");
+    const headerInput = document.getElementById("headerInput");
+    const footerInput = document.getElementById("footerInput");
+    const guidesToggle = document.getElementById("guidesToggle");
+    const dateToggle = document.getElementById("dateToggle");
+
+    const stripCanvas = document.getElementById("stripCanvas");
+    const ctx = stripCanvas.getContext("2d");
+    const miniCanvas = document.getElementById("miniStripCanvas");
+    const miniCtx = miniCanvas.getContext("2d");
+
+    let stream = null;
+    let facingMode = "user";
+    let shots = [];
+    let busy = false;
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    function setStatus(msg) {
+      statusEl.textContent = msg;
+      hudStatusEl.textContent = msg;
+    }
+
+    function updateShotPills() {
+      document.querySelectorAll("#shotPills .pill").forEach((pill, idx) => {
+        pill.classList.toggle("done", idx < shots.length);
+      });
+    }
+
+    function stopStream() {
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+        stream = null;
+      }
+    }
+
+    async function startCamera(mode = facingMode) {
+      stopStream();
+      facingMode = mode;
+      const isFront = facingMode === "user";
+      video.classList.toggle("mirrored", isFront);
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1920, min: 1280 },
+            height: { ideal: 1080, min: 720 }
+          },
+          audio: false
+        });
+        video.srcObject = stream;
+        shootBtn.disabled = hudShootBtn.disabled = false;
+        flipCamBtn.disabled = hudFlipBtn.disabled = false;
+        setStatus(`Using ${isFront ? "front" : "rear"} camera. Tap Take 4 Photos.`);
+      } catch (err) {
+        setStatus(`Camera error: ${err.message}`);
+      }
+    }
+
+    async function enterFullscreen() {
+      appEl.classList.add("fs-fallback");
+      try {
+        if (appEl.requestFullscreen && !/iPhone|iPod/.test(navigator.userAgent)) {
+          await appEl.requestFullscreen();
+        }
+      } catch {
+        // Keep .fs-fallback active on browsers that reject div fullscreen
+      }
+    }
+
+    async function exitFullscreen() {
+      if (document.fullscreenElement) {
+        try { await document.exitFullscreen(); } catch {}
+      }
+      appEl.classList.remove("fs-fallback");
+    }
+
+    function captureFrame() {
+      const snap = document.createElement("canvas");
+      snap.width = video.videoWidth || 1280;
+      snap.height = video.videoHeight || 720;
+      const sctx = snap.getContext("2d");
+      sctx.imageSmoothingEnabled = true;
+      sctx.imageSmoothingQuality = "high";
+      if (facingMode === "user") {
+        sctx.translate(snap.width, 0);
+        sctx.scale(-1, 1);
+      }
+      sctx.drawImage(video, 0, 0, snap.width, snap.height);
+      return snap;
+    }
+
+    function roundRectPath(targetCtx, x, y, w, h, r) {
+      const radius = Math.min(r, w / 2, h / 2);
+      targetCtx.beginPath();
+      targetCtx.moveTo(x + radius, y);
+      targetCtx.arcTo(x + w, y, x + w, y + h, radius);
+      targetCtx.arcTo(x + w, y + h, x, y + h, radius);
+      targetCtx.arcTo(x, y + h, x, y, radius);
+      targetCtx.arcTo(x, y, x + w, y, radius);
+      targetCtx.closePath();
+    }
+
+    function scaleSmoothly(sourceCanvas, targetW, targetH) {
+      let cur = sourceCanvas;
+      let curW = cur.width;
+      let curH = cur.height;
+
+      while (curW * 0.65 > targetW && curH * 0.65 > targetH) {
+        const nextW = Math.max(targetW, Math.round(curW * 0.65));
+        const nextH = Math.max(targetH, Math.round(curH * 0.65));
+        const stepCanvas = document.createElement("canvas");
+        stepCanvas.width = nextW;
+        stepCanvas.height = nextH;
+        const sctx = stepCanvas.getContext("2d");
+        sctx.imageSmoothingEnabled = true;
+        sctx.imageSmoothingQuality = "high";
+        sctx.drawImage(cur, 0, 0, curW, curH, 0, 0, nextW, nextH);
+        cur = stepCanvas;
+        curW = nextW;
+        curH = nextH;
+      }
+
+      const out = document.createElement("canvas");
+      out.width = targetW;
+      out.height = targetH;
+      const octx = out.getContext("2d");
+      octx.imageSmoothingEnabled = true;
+      octx.imageSmoothingQuality = "high";
+      octx.drawImage(cur, 0, 0, curW, curH, 0, 0, targetW, targetH);
+      return out;
+    }
+
+    function applyGrayscaleContrast(targetCtx, width, height, contrast = 1.15) {
+      const imgData = targetCtx.getImageData(0, 0, width, height);
+      const data = imgData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const v = Math.min(255, Math.max(0, (lum - 128) * contrast + 128));
+        data[i] = data[i + 1] = data[i + 2] = v;
+      }
+      targetCtx.putImageData(imgData, 0, 0);
+    }
+
+    function applySoftDither(targetCtx, width, height) {
+      const imgData = targetCtx.getImageData(0, 0, width, height);
+      const data = imgData.data;
+      const gray = new Float32Array(width * height);
+
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const norm = lum / 255;
+        gray[p] = norm * norm * (3 - 2 * norm) * 255;
+      }
+
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = y * width + x;
+          const oldVal = gray[i];
+          const newVal = oldVal < 128 ? 0 : 255;
+          const err = (oldVal - newVal) * 0.85;
+          gray[i] = newVal;
+
+          if (x + 1 < width) gray[i + 1] += err * 7 / 16;
+          if (y + 1 < height) {
+            if (x > 0) gray[i + width - 1] += err * 3 / 16;
+            gray[i + width] += err * 5 / 16;
+            if (x + 1 < width) gray[i + width + 1] += err * 1 / 16;
+          }
+        }
+      }
+
+      for (let i = 0, p = 0; i < data.length; i += 4, p++) {
+        data[i] = data[i + 1] = data[i + 2] = Math.min(255, Math.max(0, gray[p]));
+      }
+      targetCtx.putImageData(imgData, 0, 0);
+    }
+
+    function buildPhotoFrameCanvas(img, dWidth, dHeight, mode) {
+      const sRatio = img.width / img.height;
+      const dRatio = dWidth / dHeight;
+      let sx = 0, sy = 0, sWidth = img.width, sHeight = img.height;
+
+      if (sRatio > dRatio) {
+        sWidth = img.height * dRatio;
+        sx = (img.width - sWidth) / 2;
+      } else {
+        sHeight = img.width / dRatio;
+        sy = (img.height - sHeight) / 2;
+      }
+
+      const cropCanvas = document.createElement("canvas");
+      cropCanvas.width = Math.round(sWidth);
+      cropCanvas.height = Math.round(sHeight);
+      const cctx = cropCanvas.getContext("2d");
+      cctx.imageSmoothingEnabled = true;
+      cctx.imageSmoothingQuality = "high";
+      cctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, cropCanvas.width, cropCanvas.height);
+
+      const frameCanvas = scaleSmoothly(cropCanvas, dWidth, dHeight);
+      const fctx = frameCanvas.getContext("2d");
+
+      if (mode === "contrast") applyGrayscaleContrast(fctx, dWidth, dHeight, 1.15);
+      else if (mode === "dither") applySoftDither(fctx, dWidth, dHeight);
+
+      return frameCanvas;
+    }
+
+    function drawDesignBackground(width, height, design, pad) {
+      ctx.fillStyle = design === "darkroom" || design === "film" ? "#111315" : "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+
+      if (design === "dots") {
+        ctx.fillStyle = "#e3e7ed";
+        const step = Math.max(24, Math.round(width * 0.055));
+        const r = Math.max(3, Math.round(width * 0.008));
+        for (let y = step / 2; y < height; y += step) {
+          for (let x = step / 2; x < width; x += step) {
+            ctx.beginPath();
+            ctx.arc(x, y, r, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else if (design === "hearts") {
+        ctx.fillStyle = "#d9d9d9";
+        ctx.font = `${Math.round(width * 0.04)}px sans-serif`;
+        ctx.textAlign = "center";
+        const stepY = Math.round(width * 0.16);
+        for (let y = stepY; y < height - stepY * 0.5; y += stepY) {
+          ctx.fillText("♥  ★  ♥", width / 2, y);
+        }
+      } else if (design === "film") {
+        const holeW = Math.round(pad * 0.45);
+        const holeH = Math.round(pad * 0.65);
+        const step = holeH * 1.85;
+        ctx.fillStyle = "#f2f4f7";
+        for (let y = pad * 0.6; y < height - holeH; y += step) {
+          roundRectPath(ctx, pad * 0.25, y, holeW, holeH, 4);
+          ctx.fill();
+          roundRectPath(ctx, width - pad * 0.25 - holeW, y, holeW, holeH, 4);
+          ctx.fill();
+        }
+      }
+    }
+
+    function renderStrip() {
+      const mmWidth = Number(widthSelect.value);
+      const width = Math.round((mmWidth / 25.4) * DPI);
+      const design = designSelect.value;
+      const mode = modeSelect.value;
+      const isDark = design === "darkroom" || design === "film";
+
+      const pad = Math.round(width * (design === "film" ? 0.13 : 0.065));
+      const gap = Math.round(width * 0.035);
+      const frameW = width - pad * 2;
+      const frameH = Math.round(frameW * 0.65);
+
+      const headerText = headerInput.value.trim();
+      const footerText = footerInput.value.trim();
+      const showDate = dateToggle.checked;
+
+      const headerH = headerText ? Math.round(width * 0.11) : Math.round(pad * 0.6);
+      const footerH = Math.round(width * (showDate ? 0.16 : 0.11));
+      const height = pad + headerH + PHOTO_COUNT * frameH + (PHOTO_COUNT - 1) * gap + footerH + pad * 0.5;
+
+      stripCanvas.width = width;
+      stripCanvas.height = height;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+
+      drawDesignBackground(width, height, design, pad);
+
+      const radius = Math.round(width * Number(radiusSelect.value));
+      const startY = pad + headerH;
+
+      for (let i = 0; i < PHOTO_COUNT; i++) {
+        const y = startY + i * (frameH + gap);
+
+        ctx.save();
+        roundRectPath(ctx, pad, y, frameW, frameH, radius);
+        ctx.clip();
+
+        ctx.fillStyle = isDark ? "#23282e" : "#eef1f5";
+        ctx.fillRect(pad, y, frameW, frameH);
+
+        if (shots[i]) {
+          const framed = buildPhotoFrameCanvas(shots[i], frameW, frameH, mode);
+          ctx.drawImage(framed, pad, y);
+        }
+        ctx.restore();
+      }
+
+      ctx.fillStyle = isDark ? "#ffffff" : "#111315";
+      ctx.textAlign = "center";
+
+      if (headerText) {
+        ctx.font = `800 ${Math.round(width * 0.052)}px system-ui, sans-serif`;
+        ctx.fillText(headerText, width / 2, pad + headerH * 0.65);
+      }
+
+      const footerParts = [];
+      if (footerText) footerParts.push(footerText);
+      if (showDate) footerParts.push(new Date().toLocaleDateString());
+      if (footerParts.length) {
+        ctx.font = `700 ${Math.round(width * 0.04)}px monospace`;
+        ctx.fillText(footerParts.join(" • "), width / 2, height - pad * 0.65);
+      }
+
+      miniCanvas.height = Math.round((miniCanvas.width / width) * height);
+      miniCtx.clearRect(0, 0, miniCanvas.width, miniCanvas.height);
+      miniCtx.drawImage(stripCanvas, 0, 0, miniCanvas.width, miniCanvas.height);
+
+      dimMeta.textContent = `Output: ${width} × ${height} px @ ${DPI} DPI (${mmWidth} mm)`;
+
+      const complete = shots.length === PHOTO_COUNT;
+      [saveBtn, hudSaveBtn, miniSaveBtn].forEach((b) => (b.disabled = !complete));
+      shareBtn.disabled = !complete || !navigator.canShare;
+      clearBtn.disabled = shots.length === 0 && !busy;
+      updateShotPills();
+    }
+
+    function crc32(bytes) {
+      let crc = 0xffffffff;
+      for (let i = 0; i < bytes.length; i++) {
+        crc ^= bytes[i];
+        for (let j = 0; j < 8; j++) {
+          crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+        }
+      }
+      return (crc ^ 0xffffffff) >>> 0;
+    }
+
+    async function injectPngDpi(blob, dpi = 300) {
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      const ppm = Math.round(dpi / 0.0254);
+
+      const chunk = new Uint8Array(21);
+      const view = new DataView(chunk.buffer);
+      view.setUint32(0, 9);
+      chunk.set([112, 72, 89, 115], 4);
+      view.setUint32(8, ppm);
+      view.setUint32(12, ppm);
+      chunk[16] = 1;
+      view.setUint32(17, crc32(chunk.subarray(4, 17)));
+
+      const out = new Uint8Array(buf.length + chunk.length);
+      out.set(buf.subarray(0, 33), 0);
+      out.set(chunk, 33);
+      out.set(buf.subarray(33), 33 + chunk.length);
+      return new Blob([out], { type: "image/png" });
+    }
+
+    async function triggerFlash() {
+      flashEl.classList.add("active");
+      await sleep(90);
+      flashEl.classList.remove("active");
+    }
+
+    async function runSequence() {
+      if (busy || !stream) return;
+      busy = true;
+      shots = [];
+      shootBtn.disabled = hudShootBtn.disabled = flipCamBtn.disabled = hudFlipBtn.disabled = true;
+      clearBtn.disabled = true;
+      renderStrip();
+
+      const delay = Number(delaySelect.value);
+      for (let i = 0; i < PHOTO_COUNT; i++) {
+        setStatus(`Get ready for shot ${i + 1} of ${PHOTO_COUNT}...`);
+        for (let c = delay; c > 0; c--) {
+          countdownEl.textContent = String(c);
+          countdownEl.classList.add("active");
+          await sleep(1000);
+        }
+        countdownEl.classList.remove("active");
+        shots.push(captureFrame());
+        await triggerFlash();
+        renderStrip();
+        await sleep(300);
+      }
+
+      busy = false;
+      shootBtn.disabled = hudShootBtn.disabled = flipCamBtn.disabled = hudFlipBtn.disabled = false;
+      clearBtn.disabled = false;
+      setStatus("Strip complete! Save or share to your printer app.");
+    }
+
+    async function exportFile() {
+      const mime = formatSelect.value;
+      const quality = mime === "image/jpeg" ? 0.96 : undefined;
+      let blob = await new Promise((resolve) => stripCanvas.toBlob(resolve, mime, quality));
+      if (mime === "image/png") blob = await injectPngDpi(blob, DPI);
+      const ext = mime === "image/jpeg" ? "jpg" : "png";
+      return { blob, file: new File([blob], `photo-strip-300dpi.${ext}`, { type: mime }), ext };
+    }
+
+    async function downloadStrip() {
+      const { blob, ext } = await exportFile();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `photo-strip-300dpi-${Date.now()}.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    startCamBtn.addEventListener("click", () => startCamera(facingMode));
+    [flipCamBtn, hudFlipBtn].forEach((b) =>
+      b.addEventListener("click", () => startCamera(facingMode === "user" ? "environment" : "user"))
+    );
+    shootBtn.addEventListener("click", runSequence);
+    hudShootBtn.addEventListener("click", runSequence);
+    fsBtn.addEventListener("click", enterFullscreen);
+    exitFsBtn.addEventListener("click", exitFullscreen);
+
+    togglePreviewBtn.addEventListener("click", () => {
+      const collapsed = floatingStrip.classList.toggle("collapsed");
+      togglePreviewBtn.textContent = collapsed ? "Show" : "Hide";
+    });
+
+    clearBtn.addEventListener("click", () => {
+      shots = [];
+      renderStrip();
+      setStatus("Strip cleared.");
+    });
+
+    guidesToggle.addEventListener("change", () => {
+      guidesEl.classList.toggle("active", guidesToggle.checked);
+    });
+
+    [
+      widthSelect, modeSelect, designSelect, radiusSelect,
+      headerInput, footerInput, dateToggle
+    ].forEach((el) => el.addEventListener("input", renderStrip));
+
+    [saveBtn, hudSaveBtn, miniSaveBtn].forEach((btn) => btn.addEventListener("click", downloadStrip));
+
+    shareBtn.addEventListener("click", async () => {
+      try {
+        const { file } = await exportFile();
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: "Photo Booth Strip" });
+        } else {
+          setStatus("Direct share not supported here; use Download Image.");
+        }
+      } catch (err) {
+        if (err && err.name !== "AbortError") {
+          setStatus(`Share failed: ${err.message}`);
+        }
+      }
+    });
+
+    document.addEventListener("fullscreenchange", () => {
+      if (!document.fullscreenElement) appEl.classList.remove("fs-fallback");
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) stopStream();
+    });
+
+    renderStrip();
+  </script>
+</body>
+</html>
