@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>Photo Booth Strip (Exact Crop Booth View)</title>
+  <title>Photo Booth Strip (Booth Share + Landscape Fix)</title>
   <style>
     :root {
       --bg: #111315;
@@ -78,6 +78,7 @@
       height: 100%;
       overflow: hidden;
       background: #000;
+      flex-shrink: 0;
     }
 
     video {
@@ -177,7 +178,7 @@
       flex-direction: column;
       gap: 10px;
       padding: 16px 14px calc(16px + var(--safe-bottom));
-      background: linear-gradient(to top, rgba(0, 0, 0, 0.86), rgba(0, 0, 0, 0));
+      background: linear-gradient(to top, rgba(0, 0, 0, 0.88), rgba(0, 0, 0, 0));
       z-index: 5;
     }
 
@@ -226,7 +227,7 @@
       display: none;
     }
 
-    /* Fullscreen booth mode: show ONLY the exact cropped frame aspect ratio */
+    /* Fullscreen booth mode */
     .app:fullscreen,
     .app.fs-fallback {
       position: fixed;
@@ -269,22 +270,40 @@
       aspect-ratio: auto;
       border-radius: 0;
       padding:
-        calc(64px + var(--safe-top))
-        calc(16px + var(--safe-right))
-        calc(112px + var(--safe-bottom))
-        calc(16px + var(--safe-left));
+        calc(58px + var(--safe-top))
+        calc(14px + var(--safe-right))
+        calc(98px + var(--safe-bottom))
+        calc(14px + var(--safe-left));
     }
 
     .app:fullscreen .crop-box,
     .app.fs-fallback .crop-box {
-      width: auto;
+      width: 100%;
       height: auto;
+      aspect-ratio: var(--frame-ratio);
       max-width: 100%;
       max-height: 100%;
-      aspect-ratio: var(--frame-ratio);
       border: 2px solid rgba(255, 255, 255, 0.72);
       border-radius: 8px;
       box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.72);
+    }
+
+    @media (orientation: landscape) {
+      .app:fullscreen .crop-box,
+      .app.fs-fallback .crop-box {
+        width: auto;
+        height: 100%;
+        max-width: 100%;
+        max-height: 100%;
+      }
+
+      .app:fullscreen .hud,
+      .app.fs-fallback .hud {
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px calc(18px + var(--safe-right)) calc(12px + var(--safe-bottom)) calc(18px + var(--safe-left));
+      }
     }
 
     .app:fullscreen .shot-pills,
@@ -415,6 +434,7 @@
           <div class="hud-actions">
             <button id="hudShootBtn" class="primary" disabled>Take 4 Photos</button>
             <button id="hudFlipBtn" disabled>Flip</button>
+            <button id="hudShareBtn" class="primary" disabled>Share</button>
             <button id="hudSaveBtn" disabled>Save</button>
             <button id="exitFsBtn">Exit</button>
           </div>
@@ -425,7 +445,8 @@
         <button id="togglePreviewBtn" type="button">Hide</button>
         <canvas id="miniStripCanvas" width="220" height="700"></canvas>
         <div class="hud-actions">
-          <button id="miniSaveBtn" class="primary" disabled>Save</button>
+          <button id="miniShareBtn" class="primary" disabled>Share</button>
+          <button id="miniSaveBtn" disabled>Save</button>
         </div>
       </div>
 
@@ -555,6 +576,8 @@
     const hudSaveBtn = document.getElementById("hudSaveBtn");
     const miniSaveBtn = document.getElementById("miniSaveBtn");
     const shareBtn = document.getElementById("shareBtn");
+    const hudShareBtn = document.getElementById("hudShareBtn");
+    const miniShareBtn = document.getElementById("miniShareBtn");
 
     const delaySelect = document.getElementById("delaySelect");
     const widthSelect = document.getElementById("widthSelect");
@@ -886,8 +909,9 @@
       syncFrameRatio();
 
       const complete = shots.length === PHOTO_COUNT;
+      const canShareFiles = complete && Boolean(navigator.canShare);
       [saveBtn, hudSaveBtn, miniSaveBtn].forEach((b) => (b.disabled = !complete));
-      shareBtn.disabled = !complete || !navigator.canShare;
+      [shareBtn, hudShareBtn, miniShareBtn].forEach((b) => (b.disabled = !canShareFiles));
       clearBtn.disabled = shots.length === 0 && !busy;
       updateShotPills();
     }
@@ -955,7 +979,7 @@
       busy = false;
       shootBtn.disabled = hudShootBtn.disabled = flipCamBtn.disabled = hudFlipBtn.disabled = false;
       clearBtn.disabled = false;
-      setStatus("Strip complete! Save or share to your printer app.");
+      setStatus("Strip complete! Share to printer app or Save.");
     }
 
     async function exportFile() {
@@ -975,6 +999,21 @@
       a.download = `photo-strip-300dpi-${Date.now()}.${ext}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function shareStrip() {
+      try {
+        const { file } = await exportFile();
+        if (navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: "Photo Booth Strip" });
+        } else {
+          setStatus("Direct share not supported here; use Save.");
+        }
+      } catch (err) {
+        if (err && err.name !== "AbortError") {
+          setStatus(`Share failed: ${err.message}`);
+        }
+      }
     }
 
     startCamBtn.addEventListener("click", () => startCamera(facingMode));
@@ -1007,21 +1046,7 @@
     ].forEach((el) => el.addEventListener("input", renderStrip));
 
     [saveBtn, hudSaveBtn, miniSaveBtn].forEach((btn) => btn.addEventListener("click", downloadStrip));
-
-    shareBtn.addEventListener("click", async () => {
-      try {
-        const { file } = await exportFile();
-        if (navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: "Photo Booth Strip" });
-        } else {
-          setStatus("Direct share not supported here; use Download Image.");
-        }
-      } catch (err) {
-        if (err && err.name !== "AbortError") {
-          setStatus(`Share failed: ${err.message}`);
-        }
-      }
-    });
+    [shareBtn, hudShareBtn, miniShareBtn].forEach((btn) => btn.addEventListener("click", shareStrip));
 
     document.addEventListener("fullscreenchange", () => {
       if (!document.fullscreenElement) appEl.classList.remove("fs-fallback");
